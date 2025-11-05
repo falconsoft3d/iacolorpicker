@@ -1,0 +1,17 @@
+{
+  "dart.flutterSdkPath": null,
+  "dart.enableSdkFormatter": true,
+  "dart.lineLength": 80,
+  "dart.showLintNames": true,
+  "dart.showTestCodeLens": true,
+  "dart.previewFlutterUiGuides": true,
+  "dart.previewFlutterUiGuidesCustomTracking": true,
+  "editor.rulers": [80],
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit"
+  },
+  "files.associations": {
+    "*.dart": "dart"
+  }
+}

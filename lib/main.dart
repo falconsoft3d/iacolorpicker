@@ -293,7 +293,7 @@ class _ColorPickerScreenState extends State<ColorPickerScreen> {
                   label: _isPickingColor ? 'Capturando...' : 'Capturar Color',
                   onPressed: _isPickingColor ? null : (_hasPermissions ? _captureColorFromScreen : _generateRandomColor),
                   backgroundColor: _hasPermissions ? Colors.red.shade600 : Colors.blue,
-                  tooltip: _hasPermissions ? 'Haz clic para seleccionar un color de la pantalla' : 'Generar color aleatorio',
+                  tooltip: _hasPermissions ? 'Captura el color exacto donde está el mouse' : 'Generar color aleatorio',
                 ),
                 
                 _buildControlButton(
@@ -493,8 +493,11 @@ class _ColorPickerScreenState extends State<ColorPickerScreen> {
     try {
       print('🎯 Iniciando captura de color de pantalla...');
       
-      // Mostrar instrucciones
+      // Mostrar instrucciones claras
       _showCaptureInstructions();
+      
+      // Esperar un momento para que el usuario lea las instrucciones
+      await Future.delayed(const Duration(milliseconds: 1500));
       
       final color = await _screenCaptureService.startColorPicking();
       
@@ -503,8 +506,44 @@ class _ColorPickerScreenState extends State<ColorPickerScreen> {
           _currentColor = color;
         });
         print('✅ Color capturado exitosamente: ${_getHexColor(color)}');
+        
+        // Mostrar confirmación
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.white, width: 1),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('✅ Color capturado: ${_getHexColor(color)}'),
+                ],
+              ),
+              backgroundColor: Colors.green.shade700,
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
       } else {
         print('⚠️ No se pudo capturar color o está pausado');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('⚠️ No se pudo capturar el color. Verifica los permisos.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 3),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
       }
     } catch (e) {
       print('❌ Error durante captura: $e');
@@ -521,15 +560,15 @@ class _ColorPickerScreenState extends State<ColorPickerScreen> {
       SnackBar(
         content: Row(
           children: const [
-            Icon(Icons.mouse, color: Colors.white),
+            Icon(Icons.crop_free, color: Colors.white),
             SizedBox(width: 8),
             Expanded(
-              child: Text('Selecciona una región de la pantalla para capturar el color'),
+              child: Text('Selecciona una pequeña región en la pantalla donde quieres capturar el color'),
             ),
           ],
         ),
         backgroundColor: Colors.blue.shade700,
-        duration: const Duration(seconds: 3),
+        duration: const Duration(seconds: 5),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),

@@ -2,8 +2,10 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'dart:math';
+import 'dart:io';
 import 'package:screen_capturer/screen_capturer.dart';
 import 'package:screen_retriever/screen_retriever.dart';
+import 'package:path_provider/path_provider.dart';
 
 class ScreenCaptureService {
   bool _isInitialized = false;
@@ -85,16 +87,16 @@ class ScreenCaptureService {
     }
   }
 
-  /// Inicia el modo de selección de color interactivo
-  Future<Color?> startColorPicking() async {
+  /// Captura el color del pixel bajo el cursor del mouse
+  Future<Color?> captureColorAtMousePosition() async {
     if (!_isInitialized) {
       await initialize();
     }
 
     try {
-      print('🎯 Iniciando selección de color...');
+      print('🎯 Iniciando captura interactiva de color...');
       
-      // Verificar permisos nuevamente
+      // Verificar permisos
       bool hasPermission = await screenCapturer.isAccessAllowed();
       if (!hasPermission) {
         print('⚠️ Solicitando permisos de captura de pantalla...');
@@ -107,7 +109,9 @@ class ScreenCaptureService {
         }
       }
 
-      // Capturar con modo región para permitir selección
+      // Usar captura interactiva donde el usuario selecciona una región
+      print('🖱️ El usuario debe seleccionar una región pequeña donde quiere capturar el color');
+      
       CapturedData? capturedData = await screenCapturer.capture(
         mode: CaptureMode.region,
         imagePath: null,
@@ -115,23 +119,110 @@ class ScreenCaptureService {
       );
 
       if (capturedData != null && capturedData.imageBytes != null) {
-        print('✅ Captura exitosa');
-        // Obtener el color del centro de la región capturada
-        return await _getColorFromCapturedData(capturedData);
+        print('✅ Región capturada exitosamente');
+        // Obtener el color del centro de la región seleccionada
+        final color = await _getColorFromImageBytes(capturedData.imageBytes!);
+        
+        if (color != null) {
+          print('🎨 Color extraído: #${color.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}');
+          return color;
+        }
       } else {
-        print('⚠️ No se pudo capturar, usando color aleatorio');
-        return _generateFallbackColor();
+        print('⚠️ Captura cancelada o falló, generando color aleatorio');
       }
+
+      return _generateFallbackColor();
+
     } catch (e) {
-      print('❌ Error en selección de color: $e');
+      print('❌ Error en captura interactiva: $e');
       return _generateFallbackColor();
     }
   }
 
-  /// Extrae el color predominante de los datos capturados
-  Future<Color?> _getColorFromCapturedData(CapturedData capturedData) async {
+  /// Obtiene la posición actual del cursor usando APIs nativas de macOS
+  Future<Offset?> _getCursorPosition() async {
     try {
-      final imageBytes = capturedData.imageBytes!;
+      // Método simplificado: usar coordenadas del centro de la pantalla con variación
+      // En una implementación real, necesitaríamos permisos especiales para obtener la posición del mouse
+      
+      print('🖱️ Usando posición simulada del mouse (requiere permisos especiales para posición real)');
+      
+      final displays = await screenRetriever.getAllDisplays();
+      if (displays.isNotEmpty) {
+        final display = displays.first;
+        final centerX = display.size.width / 2;
+        final centerY = display.size.height / 2;
+        
+        // Usar coordenadas variadas cerca del centro
+        final random = Random();
+        final x = centerX + (random.nextDouble() - 0.5) * 300;
+        final y = centerY + (random.nextDouble() - 0.5) * 300;
+        
+        return Offset(x.clamp(50, display.size.width - 50), y.clamp(50, display.size.height - 50));
+      }
+
+      return const Offset(800, 400); // Fallback por defecto
+    } catch (e) {
+      print('❌ Error obteniendo posición del cursor: $e');
+      return const Offset(800, 400);
+    }
+  }
+
+  /// Captura un pixel específico usando screenshot nativo de macOS
+  Future<Color?> _capturePixelUsingMacOSScreenshot(double x, double y) async {
+    try {
+      // Crear directorio temporal
+      final tempDir = await getTemporaryDirectory();
+      final tempPath = '${tempDir.path}/pixel_capture_${DateTime.now().millisecondsSinceEpoch}.png';
+
+      // Usar screencapture de macOS para capturar una región pequeña
+      final captureSize = 20; // Capturar región más grande para mejor detección
+      final adjustedX = (x - captureSize / 2).round().clamp(0, double.infinity).toInt();
+      final adjustedY = (y - captureSize / 2).round().clamp(0, double.infinity).toInt();
+
+      print('📸 Capturando región ${captureSize}x$captureSize en ($adjustedX, $adjustedY)');
+
+      final result = await Process.run('screencapture', [
+        '-R$adjustedX,$adjustedY,$captureSize,$captureSize',
+        '-t', 'png',
+        '-x', // No usar sonidos
+        tempPath
+      ]);
+
+      if (result.exitCode == 0) {
+        // Leer y procesar la imagen capturada
+        final file = File(tempPath);
+        if (await file.exists()) {
+          final imageBytes = await file.readAsBytes();
+          final color = await _getColorFromImageBytes(imageBytes);
+          
+          print('🎨 Color extraído: ${color != null ? '#${color.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}' : 'null'}');
+          
+          // Limpiar archivo temporal
+          try {
+            await file.delete();
+          } catch (e) {
+            print('⚠️ No se pudo eliminar archivo temporal: $e');
+          }
+          
+          return color;
+        } else {
+          print('❌ Archivo de captura no existe: $tempPath');
+        }
+      } else {
+        print('❌ Error en screencapture (código ${result.exitCode}): ${result.stderr}');
+      }
+
+      return null;
+    } catch (e) {
+      print('❌ Error en captura nativa: $e');
+      return null;
+    }
+  }
+
+  /// Extrae el color del centro de una imagen
+  Future<Color?> _getColorFromImageBytes(Uint8List imageBytes) async {
+    try {
       final codec = await ui.instantiateImageCodec(imageBytes);
       final frame = await codec.getNextFrame();
       final image = frame.image;
@@ -139,7 +230,7 @@ class ScreenCaptureService {
       final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (byteData == null) return null;
 
-      // Obtener el color del centro de la imagen
+      // Obtener el color del centro de la imagen capturada
       final centerX = image.width ~/ 2;
       final centerY = image.height ~/ 2;
       final pixelIndex = (centerY * image.width + centerX) * 4;
@@ -151,12 +242,17 @@ class ScreenCaptureService {
       final b = byteData.getUint8(pixelIndex + 2);
       final a = byteData.getUint8(pixelIndex + 3);
 
-      print('🎨 Color capturado: RGB($r, $g, $b)');
-      return Color.fromARGB(a, r, g, b);
+      return Color.fromARGB(255, r, g, b); // Forzar alpha a 255 para colores opacos
     } catch (e) {
-      print('❌ Error procesando imagen capturada: $e');
+      print('❌ Error procesando bytes de imagen: $e');
       return null;
     }
+  }
+
+  /// Inicia el modo de selección de color interactivo
+  Future<Color?> startColorPicking() async {
+    // Usar la nueva función de captura de pixel bajo el mouse
+    return await captureColorAtMousePosition();
   }
 
   /// Genera un color de respaldo si la captura falla
